@@ -37,9 +37,31 @@ antérieur à la migration Supabase : il sauvegardait dans un fichier JSON et de
 coller une clé Google Maps personnelle dans les réglages. Il n’est plus maintenu et ne
 fonctionne pas avec les pages actuelles, qui exigent la construction `dist/` ci-dessus.
 
-## Limites de sécurité
+## Quota de requêtes Google
 
-- 50 nouveaux établissements par jour
-- 1 000 nouveaux établissements par mois
+**Exigence : au plus 1 000 requêtes Google Maps Platform par mois civil (UTC), Places API
+et Maps JavaScript API confondues.**
 
-Un même établissement n’est compté qu’une seule fois : son `place_id` sert de dédoublonnage.
+- **D’où vient ce nombre** : 1 000 est la limite fixée par l’offre gratuite de l’API
+  Google. Rester en dessous garantit que l’outil ne coûte rien.
+- **Où il vit dans le code** : la valeur par défaut est dans
+  `supabase/migrations/20260902000000_foundation.sql` (colonne `monthly_quota_limit` et
+  fonction `increment_quota`) et dans `src/store.js` (`DEFAULT_MONTHLY_LIMIT`). Elle peut
+  être changée par compte dans la table `settings`.
+- **Ce que ce nombre a décidé** : la vérification et l’incrément se font en une seule étape,
+  dans la base, ligne verrouillée (`increment_quota`). Deux appareils ne peuvent donc pas
+  lire tous deux un compteur périmé et dépasser la limite ensemble. Toute page passe par
+  `store.checkAndConsumeQuota()`, le seul point qui applique la règle.
+- **Ce que voit l’utilisateur à la limite** : la requête n’est pas envoyée à Google. Un
+  balayage de zone s’arrête et affiche « Limite mensuelle de requêtes Google atteinte. »
+  avec le nombre de fiches ajoutées avant l’arrêt ; rien n’est débité en partie.
+- **Ce qui est testé** : `tests/store.test.js` (jamais plus de requêtes acceptées que la
+  limite) et `tests/quota-rpc.integration.test.js` (20 appels simultanés pour une limite
+  de 5 : exactement 5 acceptés).
+- **Ce qui a été laissé de côté** : une limite de 50 établissements par jour était prévue
+  au début pour freiner l’usage. Elle n’a pas été mise en place : elle n’était pas
+  réalisable simplement et n’apporte rien, puisque la limite mensuelle protège déjà de la
+  facturation.
+
+Le quota compte des **requêtes**, pas des établissements. Un même établissement n’est
+enregistré qu’une seule fois : son `place_id` sert de dédoublonnage.
